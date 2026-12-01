@@ -1,0 +1,32 @@
+rules_version = '2';
+
+// =====================================================================
+//  Reglas de Cloud Storage - CENTRO
+// =====================================================================
+//  Modelo:
+//   - Media (fotos, audios) subida por el bot de Telegram a /media/{aid}/...
+//   - Lectura: cualquier usuario @labertsl.com autenticado
+//   - Escritura: solo Admin SDK (Cloud Function backend) — frontend no escribe
+// =====================================================================
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function esLabert() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email.lower().matches('.*@labertsl[.]com$');
+    }
+
+    // Media de visitas Telegram
+    match /media/{aid}/{visitaId}/{file=**} {
+      allow read: if esLabert();
+      allow write: if false; // Solo backend (Admin SDK bypasa estas reglas)
+    }
+
+    // Todo lo demás denegado por defecto
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

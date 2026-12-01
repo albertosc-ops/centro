@@ -1,0 +1,130 @@
+rules_version = '2';
+
+// =====================================================================
+//  Reglas de Firestore - CENTRO
+// =====================================================================
+//  Modelo:
+//   - Toda la organización (@labertsl.com) puede LEER el Maestro.
+//   - Solo los OWNERS pueden escribir/borrar activos y metadatos.
+//   - Los propios datos del usuario (centro/{uid}) los gestiona el propio
+//     usuario; el rol "owner" lo refleja el documento meta/config.
+//   - Bootstrap: si meta/config aún no existe, el PRIMER usuario
+//     @labertsl.com que entra se autoasigna como owner.
+//   - Multi-usuario (campo agentes_asignados[]) preparado en BACKLOG.
+// =====================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function esLabert() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email.lower().matches('.*@labertsl[.]com$');
+    }
+
+    function esOwner() {
+      return esLabert()
+        && exists(/databases/$(database)/documents/meta/config)
+        && request.auth.uid in
+            get(/databases/$(database)/documents/meta/config).data.owners;
+    }
+
+    // Documento personal del usuario.
+    // Cada uno gestiona el suyo; el campo `role` lo escribe el bootstrap.
+    match /centro/{uid} {
+      allow read, write: if esLabert() && request.auth.uid == uid;
+
+      // Overrides de activos (estado pipeline, notas, pendientes,
+      // estado de gestión, etc). Un doc por activo.
+      // El propio usuario gestiona los suyos; toda la org puede leer
+      // (para vistas compartidas más adelante si se activa).
+      match /ov/{aid} {
+        allow read: if esLabert();
+        allow write: if esLabert() && request.auth.uid == uid;
+      }
+    }
+
+    // Maestro de activos: lectura para toda la org, escritura solo
+    // owners (o agentes asignados en el modo multiusuario).
+    match /activos/{ref} {
+      allow read: if esLabert();
+      allow create, update: if esOwner()
+        || (esLabert()
+            && resource != null
+            && 'agentes_asignados' in resource.data
+            && request.auth.uid in resource.data.agentes_asignados);
+      allow delete: if esOwner();
+
+      // Visitas de campo (Telegram bot). Solo lectura para org;
+      // escritura solo desde backend (Admin SDK bypasa estas reglas).
+      match /visitas/{visitaId} {
+        allow read: if esLabert();
+        allow write: if false;
+      }
+    }
+
+    // Sesiones del bot de Telegram (chat_id → activo activo).
+    // Solo backend escribe; usuarios no acceden directamente.
+    match /telegramSessions/{chatId} {
+      allow read, write: if false;
+    }
+
+    // Audit log compartido: toda la org puede leer, cualquier
+    // miembro puede crear eventos (con user/ts en el documento).
+    // No se permite update ni delete (append-only).
+    match /audit/{eventId} {
+      allow read: if esLabert();
+      allow create: if esLabert();
+      allow update, delete: if false;
+    }
+
+    // Metadatos compartidos (lista de owners, agentes, preferencias).
+    // Bootstrap: si meta/config no existe, cualquiera de la org puede
+    // crearlo (eso permite que el primer usuario se autoasigne owner).
+    // Una vez existe, solo owners modifican.
+    match /meta/config {
+      allow read: if esLabert();
+      allow create: if esLabert()
+        && !exists(/databases/$(database)/documents/meta/config);
+      allow update, delete: if esOwner();
+    }
+
+    match /meta/{doc} {
+      allow read: if esLabert();
+      allow write: if esOwner();
+    }
+
+    // Seguimiento de móviles (v19). Solo los owners ven y gestionan
+    // los móviles; los puntos GPS los escribe solo el backend
+    // (Cloud Function trackIngest con Admin SDK).
+    match /tracking/{devId} {
+      allow read, create, update: if esOwner();
+      allow delete: if false;   // la baja se marca con borrado:true y la limpia el backend
+      match /puntos/{p} {
+        allow read: if esOwner();
+        allow write: if false;
+      }
+    }
+
+    // Pipeline de operaciones (v20): un doc por expediente.
+    match /operaciones/{opId} {
+      allow read: if esLabert();
+      allow create, update, delete: if esOwner();
+    }
+
+    // Solicitudes de las webs (propietarios / inversores). v19
+    match /leads/{leadId} {
+      allow read: if esLabert();
+      allow update: if esLabert()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['estado', 'nota', 'actualizado', 'actualizadoPor']);
+      allow create: if false;
+      allow delete: if esOwner();
+    }
+
+    // Todo lo demás, denegado.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,46 @@
+name: Publicar CENTRO (Hosting + Functions + reglas)
+
+# Cada vez que se guarda un cambio en la rama main, se publica solo
+# en tool.labertsl.com. También se puede lanzar a mano desde Actions.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-centro
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Dependencias de functions
+        working-directory: functions
+        run: npm install --no-audit --no-fund
+
+      - name: Firebase CLI
+        run: npm install -g firebase-tools
+
+      - name: Comprobar que index.html no está cortado
+        run: |
+          tail -c 200 Public/index.html | grep -q '</html>' || { echo "index.html no termina en </html>"; exit 1; }
+
+      - name: Publicar
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          firebase deploy \
+            --only hosting,functions,firestore:rules \
+            --project centro-labert-c298c \
+            --non-interactive \
+            --force

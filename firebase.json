@@ -1,0 +1,60 @@
+{
+  "hosting": {
+    "site": "centro-labert-c298c",
+    "public": "Public",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**",
+      "*.md",
+      "firestore.rules",
+      "functions/**",
+      "**/*.exe",
+      "**/*.dll",
+      "**/*.bat",
+      "**/*.cmd",
+      "**/*.com",
+      "**/*.msi",
+      "**/*.so",
+      "**/*.dylib",
+      "**/*.node",
+      "**/*.bak",
+      "**/*.log"
+    ],
+    "cleanUrls": true,
+    "headers": [
+      {
+        "source": "/sw.js",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+        ]
+      },
+      {
+        "source": "/index.html",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-cache" }
+        ]
+      }
+    ],
+    "rewrites": [
+      { "source": "/api/gemini", "function": { "functionId": "geminiProxy", "region": "europe-west1" } },
+      { "source": "/api/push-test", "function": { "functionId": "pushTest", "region": "europe-west1" } },
+      { "source": "/api/track/**", "function": { "functionId": "trackIngest", "region": "europe-west1" } },
+      { "source": "**", "destination": "/index.html" }
+    ]
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": ["node_modules", ".git"],
+      "runtime": "nodejs22"
+    }
+  ],
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  }
+}
