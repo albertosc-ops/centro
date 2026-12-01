@@ -17875,6 +17875,15 @@ window.CENTRO_VAPID_KEY = 'BMEWfNwmNjbr2yIY5ldgFkfUHsx6_uhCOL-VSAIIvp4cqNeC9vzOc
  .sect{overflow-x:auto;-webkit-overflow-scrolling:touch;}
  .ph{margin-bottom:8px !important;}
 }
+/* v24 — Chat IA en móvil: texto a 16px (evita el zoom de iOS al escribir), cabecera y entrada siempre visibles */
+@media (pointer:coarse){
+ #gem-input{font-size:16px !important;}
+ .gem-panel{overscroll-behavior:contain;}
+ .gem-panel .gem-msgs{min-height:0;-webkit-overflow-scrolling:touch;}
+ .gem-panel .gem-input-row{flex:0 0 auto;}
+ html.mv-ia body{overflow:hidden;}
+ html.mv-ia .botnav, html.mv-ia #mv-menu{display:none !important;}
+}
 /* Móvil en horizontal: sin barra inferior, botón ☰ flotante y máximo espacio */
 @media (pointer:coarse) and (max-height:520px){
  .botnav{display:none !important;}
@@ -17926,6 +17935,26 @@ window.CENTRO_VAPID_KEY = 'BMEWfNwmNjbr2yIY5ldgFkfUHsx6_uhCOL-VSAIIvp4cqNeC9vzOc
  window.addEventListener('resize',function(){ if(!esMovil()) cerrar(); });
  var n=0, iv=setInterval(function(){ if(montar() || ++n>80) clearInterval(iv); },250);
  window.CENTRO_MOVIL={abrir:abrir,cerrar:cerrar};
+
+ /* v24 — Chat IA con el teclado abierto: el panel se ajusta a la zona
+    visible (visualViewport) para que el cuadro de texto y Enviar no
+    queden tapados por el teclado del iPhone/Android. */
+ var vv = window.visualViewport;
+ function ajustarPanel(){
+  var p = document.getElementById('gem-panel'); if(!p) return;
+  if(!vv || !p.classList.contains('on') || !matchMedia('(pointer:coarse)').matches){
+   p.style.top=''; p.style.height=''; p.style.bottom=''; return;
+  }
+  p.style.top = vv.offsetTop+'px';
+  p.style.height = vv.height+'px';
+  p.style.bottom = 'auto';
+  var m = p.querySelector('.gem-msgs'); if(m) m.scrollTop = m.scrollHeight;
+ }
+ if(vv){ vv.addEventListener('resize', ajustarPanel); vv.addEventListener('scroll', ajustarPanel); }
+ document.addEventListener('focusin', function(e){ if(e.target && e.target.id==='gem-input') setTimeout(ajustarPanel,60); });
+ document.addEventListener('focusout', function(e){ if(e.target && e.target.id==='gem-input') setTimeout(ajustarPanel,300); });
+ var gp = null, obs = new MutationObserver(function(){ ajustarPanel(); H.classList.toggle('mv-ia', !!(gp && gp.classList.contains('on'))); });
+ var k=0, iv2=setInterval(function(){ gp=document.getElementById('gem-panel'); if(gp){ obs.observe(gp,{attributes:true,attributeFilter:['class']}); clearInterval(iv2);} else if(++k>80) clearInterval(iv2); },250);
 })();
 </script>
 <!-- v15-reports: bloque eliminado en v20 (llegaba cortado desde v18 y daba error de sintaxis; pendiente de rehacer) -->
