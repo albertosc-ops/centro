@@ -790,3 +790,136 @@ exports.trackCleanup = onSchedule(
     logger.info('trackCleanup', { borrados });
   }
 );
+
+/* ====================================================================
+   CENTRO v25 — Cloud Function claudeProxy
+   --------------------------------------------------------------------
+   Igual que geminiProxy pero contra la API de Anthropic (Claude).
+   - Mismo control: token de Firebase, dominio @labertsl.com, límite por
+     minuto y tope diario (meta/claudeUsage/days/YYYY-MM-DD).
+   - La API key vive en el secret ANTHROPIC_API_KEY:
+       firebase functions:secrets:set ANTHROPIC_API_KEY
+   - Acepta el mismo formato que el cliente ya manda a Gemini
+     ({contents, systemInstruction, generationConfig} o {messages,...})
+     y devuelve la misma forma {text, usage, model, raw.candidates[...]}
+     para que el resto de la app no note el cambio.
+   ==================================================================== */
+const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
+const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-5';
+const CLAUDE_ALLOW = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'];
+const CLAUDE_DAILY_CAP = 800;
+
+async function claudeDailyCap() {
+  const day = new Date().toISOString().slice(0, 10);
+  const ref = admin.firestore().collection('meta').doc('claudeUsage').collection('days').doc(day);
+  let allowed = true, newCount = 0;
+  await admin.firestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const current = (snap.exists && snap.data().count) || 0;
+    if (current >= CLAUDE_DAILY_CAP) { allowed = false; newCount = current; return; }
+    newCount = current + 1;
+    tx.set(ref, { count: newCount, updated: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+  });
+  return { allowed, count: newCount };
+}
+
+function buildClaudeBody(input, model) {
+  let system = '';
+  let turns = [];
+  if (Array.isArray(input.contents)) {
+    if (input.systemInstruction && Array.isArray(input.systemInstruction.parts)) {
+      system = input.systemInstruction.parts.map(p => p.text || '').join('\n\n');
+    }
+    turns = input.contents.map(c => ({
+      role: c.role === 'model' || c.role === 'assistant' ? 'assistant' : 'user',
+      text: (c.parts || []).map(p => p.text || '').join(''),
+    }));
+  } else if (Array.isArray(input.messages)) {
+    system = input.messages.filter(m => m && m.role === 'system').map(m => m.text || m.content || '').join('\n\n');
+    turns = input.messages.filter(m => m && m.role !== 'system').map(m => ({
+      role: m.role === 'model' || m.role === 'assistant' ? 'assistant' : 'user',
+      text: String(m.text || m.content || ''),
+    }));
+  }
+  // Claude exige alternar user/assistant y empezar por user.
+  const msgs = [];
+  turns.filter(t => t.text && t.text.trim()).forEach(t => {
+    const last = msgs[msgs.length - 1];
+    if (last && last.role === t.role) last.content += '\n\n' + t.text;
+    else msgs.push({ role: t.role, content: t.text });
+  });
+  if (!msgs.length || msgs[0].role !== 'user') msgs.unshift({ role: 'user', content: '(inicio de la conversación)' });
+  if (msgs[msgs.length - 1].role !== 'user') msgs.push({ role: 'user', content: 'Continúa.' });
+
+  const gc = input.generationConfig || {};
+  const maxTokens = Number(gc.maxOutputTokens || input.maxTokens || 2048);
+  const temperature = gc.temperature != null ? Number(gc.temperature) : (input.temperature != null ? Number(input.temperature) : undefined);
+  const wantsJson = (gc.responseMimeType || input.responseMimeType) === 'application/json';
+  if (wantsJson) system += '\n\nResponde ÚNICAMENTE con JSON válido, sin texto antes ni después y sin bloques de código.';
+
+  const body = { model, max_tokens: Math.min(Math.max(maxTokens, 256), 8192), messages: msgs };
+  if (system.trim()) body.system = system.trim();
+  if (temperature != null && !isNaN(temperature)) body.temperature = Math.min(Math.max(temperature, 0), 1);
+  return body;
+}
+
+exports.claudeProxy = onRequest(
+  { secrets: [ANTHROPIC_API_KEY], cors: false, timeoutSeconds: 60, memory: '256MiB' },
+  async (req, res) => {
+    corsHeaders(res, req);
+    if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
+    if (req.method !== 'POST') return sendError(res, 405, 'method', 'Solo POST.');
+    const ct = (req.headers['content-type'] || '').toLowerCase();
+    if (ct.indexOf('application/json') < 0) return sendError(res, 415, 'bad_ct', 'Content-Type debe ser application/json.');
+
+    const auth = await verifyCaller(req);
+    if (auth.error) return sendError(res, auth.error.status, auth.error.code, auth.error.message);
+    if (!checkUserRpm(auth.uid)) return sendError(res, 429, 'rpm', 'Demasiadas peticiones por minuto. Espera unos segundos.');
+
+    let body = req.body;
+    if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { return sendError(res, 400, 'bad_json', 'JSON inválido.'); } }
+    if (!body || typeof body !== 'object') return sendError(res, 400, 'no_body', 'Body vacío.');
+
+    let cap;
+    try { cap = await claudeDailyCap(); } catch (e) { logger.error('Claude cap', e); return sendError(res, 500, 'cap_err', 'No se pudo comprobar el tope diario.'); }
+    if (!cap.allowed) return sendError(res, 429, 'daily_cap', 'Se ha alcanzado el límite diario de llamadas a Claude (' + CLAUDE_DAILY_CAP + ').');
+
+    const key = ANTHROPIC_API_KEY.value();
+    if (!key) return sendError(res, 500, 'no_key', 'API key de Anthropic no configurada en el servidor.');
+    const model = CLAUDE_ALLOW.indexOf(String(body.model || '')) >= 0 ? String(body.model) : CLAUDE_DEFAULT_MODEL;
+    const claudeBody = buildClaudeBody(body, model);
+
+    let upstream;
+    try {
+      upstream = await new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('Timeout llamando a Claude.')), 55_000);
+        fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+          body: JSON.stringify(claudeBody),
+        }).then(r => { clearTimeout(t); resolve(r); }, e => { clearTimeout(t); reject(e); });
+      });
+    } catch (e) {
+      logger.error('Claude fetch failed', { msg: e && e.message });
+      return sendError(res, 502, 'upstream', 'No se pudo contactar con Claude: ' + (e && e.message || 'error'));
+    }
+    const text = await upstream.text();
+    let parsed; try { parsed = text ? JSON.parse(text) : {}; } catch (e) { parsed = { raw: text }; }
+    if (!upstream.ok) {
+      logger.warn('Claude non-200', { status: upstream.status, body: text.slice(0, 400) });
+      return sendError(res, upstream.status === 429 ? 429 : (upstream.status >= 500 ? 502 : 400), 'upstream_' + upstream.status,
+        (parsed && parsed.error && parsed.error.message) || ('Claude devolvió HTTP ' + upstream.status));
+    }
+    const outText = (parsed.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+    res.set('Cache-Control', 'no-store');
+    res.status(200).json({
+      text: outText,
+      usage: parsed.usage || null,
+      blockReason: null,
+      model: model,
+      provider: 'claude',
+      raw: { candidates: [{ content: { parts: [{ text: outText }] } }] },
+      meta: { dailyCount: cap.count, dailyCap: CLAUDE_DAILY_CAP },
+    });
+  }
+);

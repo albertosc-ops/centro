@@ -10393,9 +10393,13 @@ function gemFetchProxy(payload, model){
    return reject(new Error('Inicia sesion con tu cuenta @labertsl.com para usar el asistente IA.'));
   }
   var mdl = model || (window.GEMINI_CONFIG && window.GEMINI_CONFIG.MODEL) || 'gemini-2.5-flash';
+  /* v25: proveedor elegible (Claude por defecto; Gemini como alternativa/respaldo) */
+  var prov = (window.CENTRO_IA_PROV && window.CENTRO_IA_PROV()) || 'gemini';
+  var url = (window.GEMINI_CONFIG && window.GEMINI_CONFIG.PROXY_URL) || '/api/gemini';
+  if(prov==='claude'){ url='/api/claude'; mdl=(window.CENTRO_IA_CLAUDE_MODEL||'claude-sonnet-5-5'); }
   u.getIdToken(false).then(function(token){
-   var body = Object.assign({model: mdl}, payload||{});
-   return fetch((window.GEMINI_CONFIG && window.GEMINI_CONFIG.PROXY_URL) || '/api/gemini', {
+   var body = Object.assign({}, payload||{}, {model: mdl});
+   return fetch(url, {
     method:'POST',
     headers:{
      'Content-Type':'application/json',
@@ -10406,6 +10410,11 @@ function gemFetchProxy(payload, model){
   }).then(function(r){
    return r.text().then(function(t){
     var j; try{ j = t ? JSON.parse(t) : {}; }catch(e){ j = {raw:t}; }
+    if(!r.ok && prov==='claude' && [401,403,429].indexOf(r.status)<0){
+     /* Claude no disponible: seguimos con Gemini sin cortar la conversación */
+     if(window.CENTRO_IA_FALLBACK) window.CENTRO_IA_FALLBACK((j && j.error && j.error.message) || ('HTTP '+r.status));
+     return gemFetchProxy(payload, null).then(resolve, reject);
+    }
     if(!r.ok){
      var msg = (j && j.error && j.error.message) || ('HTTP '+r.status);
      var code = (j && j.error && j.error.code) || ('http_'+r.status);
@@ -10467,7 +10476,7 @@ function gemAbrir(){
  p.classList.add('on');
  var f=document.getElementById('gem-fab');if(f)f.classList.add('on');
  if(localStorage.getItem('gemAvisoVisto')!=='1'){
-  gemAddSys('Tus mensajes se envian a Google Gemini para responderte. '+
+  gemAddSys('Tus mensajes se envian a '+((window.CENTRO_IA_PROV&&CENTRO_IA_PROV()==='claude')?'Anthropic (Claude)':'Google Gemini')+' para responderte. '+
    'Por defecto, los nombres de deudores se sustituyen por iniciales antes '+
    'de enviarlos (interruptor de arriba para desactivar). El historial vive '+
    'en esta sesion; no se guarda.');
@@ -17955,6 +17964,47 @@ window.CENTRO_VAPID_KEY = 'BMEWfNwmNjbr2yIY5ldgFkfUHsx6_uhCOL-VSAIIvp4cqNeC9vzOc
  document.addEventListener('focusout', function(e){ if(e.target && e.target.id==='gem-input') setTimeout(ajustarPanel,300); });
  var gp = null, obs = new MutationObserver(function(){ ajustarPanel(); H.classList.toggle('mv-ia', !!(gp && gp.classList.contains('on'))); });
  var k=0, iv2=setInterval(function(){ gp=document.getElementById('gem-panel'); if(gp){ obs.observe(gp,{attributes:true,attributeFilter:['class']}); clearInterval(iv2);} else if(++k>80) clearInterval(iv2); },250);
+})();
+</script>
+<script id="v25-ia-claude">
+/* ============================================================
+   CENTRO v25 — Claude dentro de la app
+   El asistente IA puede usar Claude (Anthropic) o Gemini (Google).
+   Por defecto Claude. Si Claude no está disponible (sin API key en el
+   servidor), la petición se repite con Gemini y se avisa una vez.
+   ============================================================ */
+;(function(){
+ var KEY='centroIA';
+ var fallbackActivo=false;
+ function prov(){ if(fallbackActivo) return 'gemini'; var v=null; try{ v=localStorage.getItem(KEY); }catch(e){} return v==='gemini'?'gemini':'claude'; }
+ window.CENTRO_IA_PROV = prov;
+ window.CENTRO_IA_CLAUDE_MODEL = 'claude-sonnet-5-5';
+ function nombre(p){ return p==='claude' ? 'Claude' : 'Gemini'; }
+ function titulo(){
+  var t=document.querySelector('#gem-panel .gem-title'); if(t) t.textContent='🤖 Asistente IA · '+nombre(prov());
+  var f=document.getElementById('gem-fab'); if(f) f.title='Asistente IA ('+nombre(prov())+')';
+ }
+ window.CENTRO_IA_FALLBACK = function(motivo){
+  if(fallbackActivo) return; fallbackActivo=true; titulo();
+  try{ if(typeof gemAddSys==='function') gemAddSys('Claude no está disponible ahora mismo ('+motivo+'). Sigo con Gemini en esta sesión.'); }catch(e){}
+ };
+ function montar(){
+  var head=document.querySelector('#gem-panel .gem-head'); if(!head) return false;
+  if(document.getElementById('ia-prov')) return true;
+  var sel=document.createElement('select'); sel.id='ia-prov'; sel.title='Motor de IA';
+  sel.style.cssText='font-size:12px;padding:3px 6px;border-radius:8px;border:1px solid var(--bd);background:var(--card2,var(--card));color:var(--tx);min-height:0;';
+  sel.innerHTML='<option value="claude">Claude</option><option value="gemini">Gemini</option>';
+  sel.value=prov();
+  sel.addEventListener('change',function(){
+   try{ localStorage.setItem(KEY, sel.value); }catch(e){}
+   fallbackActivo=false; titulo();
+   try{ if(typeof gemAddSys==='function') gemAddSys('A partir de ahora te responde '+nombre(sel.value)+'. Tus mensajes se envían a '+(sel.value==='claude'?'Anthropic':'Google')+'; los nombres de deudores se anonimizan si el interruptor está activo.'); }catch(e){}
+  });
+  var x=head.querySelector('.gem-x'); head.insertBefore(sel, x||null);
+  titulo();
+  return true;
+ }
+ var n=0, iv=setInterval(function(){ if(montar() || ++n>80) clearInterval(iv); },250);
 })();
 </script>
 <!-- v15-reports: bloque eliminado en v20 (llegaba cortado desde v18 y daba error de sintaxis; pendiente de rehacer) -->
