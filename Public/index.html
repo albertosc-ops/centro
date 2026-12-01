@@ -2127,7 +2127,7 @@ function gemHistLimpiar(){
  try{
   if(!sessionStorage.getItem('ktHintShown')){
    setTimeout(function(){
-    showToast('Atajos: <kbd>/</kbd> buscar · <kbd>Ctrl</kbd>+<kbd>K</kbd> IA · <kbd>Esc</kbd> cerrar', 4500);
+    if(!(window.matchMedia&&matchMedia('(pointer:coarse)').matches)) showToast('Atajos: <kbd>/</kbd> buscar · <kbd>Ctrl</kbd>+<kbd>K</kbd> IA · <kbd>Esc</kbd> cerrar', 4500);
     sessionStorage.setItem('ktHintShown','1');
    }, 1800);
   }
@@ -17407,10 +17407,12 @@ window.CENTRO_VAPID_KEY = 'BMEWfNwmNjbr2yIY5ldgFkfUHsx6_uhCOL-VSAIIvp4cqNeC9vzOc
     '<span class="ic">'+f.ic+'</span>'+e(f.l)+'<span style="margin-left:auto;background:'+f.c+'22;color:'+f.c+';border-radius:9px;padding:0 7px;font-size:11px">'+n.toLocaleString('es-ES')+'</span></button>';
   }).join('');
   s.querySelectorAll('button[data-f]').forEach(function(b){
-   b.addEventListener('click', function(){
+   b.addEventListener('click', function(ev){
     var k=b.getAttribute('data-f');
-    if(k==='peri'){ var a=document.querySelector('#nav button[data-t="act"]'); if(a) a.click(); return; }
-    abrir(k);
+    ev.stopPropagation(); // v23: que el menú general no intente abrir una sección "pl-xx" inexistente (dejaba la pantalla en blanco)
+    if(k==='peri'){ var a=document.querySelector('#nav button[data-t="act"]'); if(a) a.click(); }
+    else abrir(k);
+    if(window.CENTRO_MOVIL && matchMedia('(max-width:800px), (pointer:coarse) and (max-height:520px)').matches) setTimeout(CENTRO_MOVIL.cerrar,120);
    });
   });
  }
@@ -17831,6 +17833,99 @@ window.CENTRO_VAPID_KEY = 'BMEWfNwmNjbr2yIY5ldgFkfUHsx6_uhCOL-VSAIIvp4cqNeC9vzOc
  }
  var iv = setInterval(function(){ if(arrancar()) clearInterval(iv); }, 500);
  window.CENTRO_TAREAS_SYNC = { estado: function(){ return {listo:listo, escuchando:!!unsub}; } };
+})();
+</script>
+<style id="v23-movil-css">
+/* ============================================================
+   CENTRO v23 — Móvil (vertical y horizontal)
+   - El menú lateral pasa a ser un cajón que se abre con ☰ / "Más"
+     y se puede desplazar entero.
+   - La barra de arriba (preguntar a la IA + herramientas + ejemplos)
+     deja de quedarse fija y se compacta: herramientas y ejemplos
+     detrás del botón ⋯.
+   ============================================================ */
+#mv-menu,#mv-tools,#mv-backdrop{display:none;}
+@media (max-width:800px), (pointer:coarse) and (max-height:520px){
+ .app{display:block !important;}
+ .side{
+  display:block !important; position:fixed !important; top:0 !important; left:0 !important; bottom:0 !important;
+  height:100vh !important; height:100dvh !important; width:min(290px,84vw) !important;
+  overflow-y:auto !important; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+  transform:translateX(-105%); transition:transform .22s ease; z-index:300 !important;
+  padding:calc(8px + env(safe-area-inset-top,0px)) 0 calc(24px + env(safe-area-inset-bottom,0px)) env(safe-area-inset-left,0px) !important;
+  box-shadow:0 0 34px rgba(0,0,0,.28);
+ }
+ html.mv-open .side{transform:none;}
+ .side .nav{display:block !important;}
+ .side .nav button{width:100% !important;border-bottom:none !important;}
+ #mv-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:299;}
+ html.mv-open #mv-backdrop{display:block;}
+ html.mv-open body{overflow:hidden;}
+ .main{margin-left:0 !important;max-width:100% !important;}
+ /* Barra superior: no fija y compacta */
+ .topbar{position:static !important;padding:0 0 6px !important;margin-bottom:4px !important;}
+ .topbar .toolrow,.topbar .askchips{display:none !important;}
+ html.mv-tools .topbar .toolrow{display:flex !important;}
+ html.mv-tools .topbar .askchips{display:flex !important;flex-wrap:wrap;}
+ .topbar .askbar{display:flex;align-items:center;gap:6px;}
+ #mv-tools{display:flex;align-items:center;justify-content:center;flex:0 0 auto;width:40px;height:40px;border-radius:10px;
+  border:1px solid var(--bd);background:var(--card);color:var(--tx);font-size:20px;cursor:pointer;}
+ html.mv-tools #mv-tools{background:var(--ac);color:#fff;border-color:transparent;}
+ /* Contenido: que las tablas anchas se desplacen dentro y no rompan la pantalla */
+ .sect{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+ .ph{margin-bottom:8px !important;}
+}
+/* Móvil en horizontal: sin barra inferior, botón ☰ flotante y máximo espacio */
+@media (pointer:coarse) and (max-height:520px){
+ .botnav{display:none !important;}
+ #mv-menu{display:flex;position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:calc(6px + env(safe-area-inset-left,0px));
+  width:42px;height:42px;border-radius:12px;z-index:250;background:var(--card);color:var(--tx);border:1px solid var(--bd);
+  align-items:center;justify-content:center;font-size:21px;box-shadow:0 4px 14px rgba(15,23,42,.18);cursor:pointer;}
+ .main{padding:8px calc(10px + env(safe-area-inset-right,0px)) 16px calc(56px + env(safe-area-inset-left,0px)) !important;}
+ .ph h2{font-size:18px !important;}
+ .ph .d{display:none;}
+ .gem-fab{bottom:calc(12px + env(safe-area-inset-bottom,0px)) !important;width:48px !important;height:48px !important;font-size:22px !important;}
+}
+</style>
+<script id="v23-movil">
+;(function(){
+ var H = document.documentElement;
+ function abrir(){ H.classList.add('mv-open'); }
+ function cerrar(){ H.classList.remove('mv-open'); }
+ function esMovil(){ return matchMedia('(max-width:800px), (pointer:coarse) and (max-height:520px)').matches; }
+ function montar(){
+  if(document.getElementById('mv-menu')) return true;
+  var side=document.querySelector('.side'); if(!side) return false;
+  var bd=document.createElement('div'); bd.id='mv-backdrop'; bd.addEventListener('click',cerrar); document.body.appendChild(bd);
+  var mb=document.createElement('button'); mb.id='mv-menu'; mb.type='button'; mb.title='Menú'; mb.textContent='☰';
+  mb.addEventListener('click',function(){ H.classList.contains('mv-open')?cerrar():abrir(); });
+  document.body.appendChild(mb);
+  // ⋯ en la barra de preguntar: muestra/oculta herramientas y ejemplos
+  var ask=document.querySelector('.topbar .askbar');
+  if(ask && !document.getElementById('mv-tools')){
+   var tb=document.createElement('button'); tb.id='mv-tools'; tb.type='button'; tb.title='Herramientas y ejemplos'; tb.textContent='⋯';
+   tb.addEventListener('click',function(e){ e.preventDefault(); H.classList.toggle('mv-tools'); });
+   ask.appendChild(tb);
+  }
+  // Al elegir una sección en el cajón, se cierra (salvo el desplegable del Pipeline)
+  side.addEventListener('click',function(e){
+   var b=e.target.closest('button'); if(!b || !esMovil()) return;
+   if(b.id==='pl-tg' || !b.closest('.nav')) return;
+   setTimeout(cerrar,120);
+  });
+  return true;
+ }
+ // "Más" en la barra inferior abre el menú completo (antes llevaba al Dashboard)
+ document.addEventListener('click',function(e){
+  var b=e.target.closest && e.target.closest('.botnav button[data-bn="mas"]');
+  if(!b) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  montar(); abrir();
+ },true);
+ document.addEventListener('keydown',function(e){ if(e.key==='Escape') cerrar(); });
+ window.addEventListener('resize',function(){ if(!esMovil()) cerrar(); });
+ var n=0, iv=setInterval(function(){ if(montar() || ++n>80) clearInterval(iv); },250);
+ window.CENTRO_MOVIL={abrir:abrir,cerrar:cerrar};
 })();
 </script>
 <!-- v15-reports: bloque eliminado en v20 (llegaba cortado desde v18 y daba error de sintaxis; pendiente de rehacer) -->
