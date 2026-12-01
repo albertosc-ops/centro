@@ -17884,6 +17884,7 @@ window.CENTRO_VAPID_KEY = 'BMEWfNwmNjbr2yIY5ldgFkfUHsx6_uhCOL-VSAIIvp4cqNeC9vzOc
  html.mv-ia body{overflow:hidden;}
  html.mv-ia .botnav, html.mv-ia #mv-menu{display:none !important;}
 }
+@media (max-width:600px){ #cl-top{padding:0 10px !important;} #cl-top .cl-txt{display:none;} .topbar .askbar .btn{padding-left:12px;padding-right:12px;} }
 /* Móvil en horizontal: sin barra inferior, botón ☰ flotante y máximo espacio */
 @media (pointer:coarse) and (max-height:520px){
  .botnav{display:none !important;}
@@ -17955,6 +17956,45 @@ window.CENTRO_VAPID_KEY = 'BMEWfNwmNjbr2yIY5ldgFkfUHsx6_uhCOL-VSAIIvp4cqNeC9vzOc
  document.addEventListener('focusout', function(e){ if(e.target && e.target.id==='gem-input') setTimeout(ajustarPanel,300); });
  var gp = null, obs = new MutationObserver(function(){ ajustarPanel(); H.classList.toggle('mv-ia', !!(gp && gp.classList.contains('on'))); });
  var k=0, iv2=setInterval(function(){ gp=document.getElementById('gem-panel'); if(gp){ obs.observe(gp,{attributes:true,attributeFilter:['class']}); clearInterval(iv2);} else if(++k>80) clearInterval(iv2); },250);
+})();
+</script>
+<script id="v26-boton-claude">
+/* ============================================================
+   CENTRO v26 — Botón de acceso directo a la conversación con Claude
+   Abre el hilo de trabajo de Labert con Claude (en el iPhone, en la
+   app de Claude si está instalada; si no, en el navegador).
+   Para cambiar el enlace: localStorage.setItem('centroClaudeURL', 'https://claude.ai/...')
+   ============================================================ */
+;(function(){
+ var URL_DEF = 'https://claude.ai/code/session_01TDLeUxgRsoJu4y55mmwUNS';
+ function url(){ try{ return localStorage.getItem('centroClaudeURL') || URL_DEF; }catch(e){ return URL_DEF; } }
+ function abrir(e){ if(e){ e.preventDefault(); e.stopPropagation(); } window.open(url(), '_blank', 'noopener'); }
+ function montar(){
+  var ok = true;
+  // 1) En el menú lateral (y en el cajón del móvil), justo debajo de "Hoy"
+  var nav = document.getElementById('nav');
+  if(nav && !document.getElementById('cl-nav')){
+   var b = document.createElement('a'); b.id='cl-nav'; b.href=url(); b.target='_blank'; b.rel='noopener';
+   b.innerHTML = '<span class="ic">💬</span>Claude';
+   b.style.cssText = 'display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit;padding:10px 18px;font-size:13px;font-weight:600;';
+   b.addEventListener('click', abrir);
+   var hoy = nav.querySelector('button[data-t="hoy"]');
+   if(hoy && hoy.parentNode===nav) nav.insertBefore(b, hoy.nextSibling); else nav.insertBefore(b, nav.firstChild);
+  } else if(!nav) ok = false;
+  // 2) En la barra de arriba, al lado de "Consultar"
+  var ask = document.querySelector('.topbar .askbar');
+  if(ask && !document.getElementById('cl-top')){
+   var t = document.createElement('button'); t.id='cl-top'; t.type='button'; t.title='Abrir mi conversación con Claude';
+   t.innerHTML = '💬<span class="cl-txt"> Claude</span>';
+   t.style.cssText = 'flex:0 0 auto;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:10px;padding:0 12px;height:40px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap;';
+   t.addEventListener('click', abrir);
+   var tools = document.getElementById('mv-tools');
+   ask.insertBefore(t, tools || null);
+  } else if(!ask) ok = false;
+  return ok;
+ }
+ var n=0, iv=setInterval(function(){ if(montar() || ++n>80) clearInterval(iv); },300);
+ window.CENTRO_CLAUDE = { abrir: abrir, url: url };
 })();
 </script>
 <!-- v15-reports: bloque eliminado en v20 (llegaba cortado desde v18 y daba error de sintaxis; pendiente de rehacer) -->
